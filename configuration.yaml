@@ -187,7 +187,7 @@ monitor_docker:
   - name: Docker
     url: tcp://socket-proxy:2375
     rename:
-      mariadb: MariaDB
+      # mariadb: MariaDB  # 2026-12-04: MariaDB container retired
       hass: Home Assistant
       mosquitto: Mosquitto
       node-red: "Node-RED"
@@ -355,3 +355,19 @@ waste_collection_schedule:
         type: Orange trash
         weekdays: SU
         frequency: WEEKLY
+
+# 2026-12-04: recorder DB health sensors, now reading the SQLite recorder DB (no db_url = recorder DB).
+# Replaced the UI SQL entries that queried the stale MariaDB hassdb; same entity_ids kept for dashboards.
+sql:
+  - name: HASS DB size
+    unique_id: hass_db_size_sqlite
+    query: "SELECT ROUND(page_count * page_size / 1048576.0, 1) AS size FROM pragma_page_count(), pragma_page_size();"
+    column: size
+    unit_of_measurement: MiB
+    device_class: data_size
+    state_class: measurement
+  - name: HASS database events
+    unique_id: hass_database_events_sqlite
+    query: "SELECT COUNT(*) AS number_events FROM events;"
+    column: number_events
+    state_class: measurement

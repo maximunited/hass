@@ -108,9 +108,10 @@ entity_config:
     expose: true
     aliases:
       - hass
-  switch.docker_mariadb:
-    name: MariaDB
-    expose: true
+  # 2026-12-04: MariaDB container retired
+  # switch.docker_mariadb:
+  #   name: MariaDB
+  #   expose: true
   switch.docker_mosquitto:
     name: Mosquitto
     expose: true
