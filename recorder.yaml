@@ -22,3 +22,6 @@ exclude:
     - sensor.ipv4_address_eth0
     - sensor.jewish_calendar_holiday
     - sensor.jewish_calendar_holyness
+  entity_globs:
+    # monitor_docker: ~1100 entities, was 82% of all recorded states (2026-12-03)
+    - sensor.docker_*
