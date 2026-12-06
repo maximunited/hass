@@ -1609,9 +1609,17 @@
         entity_id: input_text.ha_release_notes_version_shown
       data:
         value: "{{ version }}"
+# DISABLED 2026-12-06 - do not re-enable. Turning off AdGuard filtering also turns off
+# DNS rewrites, so every *.local / *.lan name (maintainerr.local etc.) returns NXDOMAIN
+# on both AdGuards (.141 and the Pi via adguardhome-sync) for the whole hour.
+# Replaced by AdGuard user_rules allowlist (@@...$important): pubads.g.doubleclick.net,
+# pagead2/tpc.googlesyndication.com, 2mdn.net, ads.kway.co.il. Mako needs these; Reshet
+# plays with filtering on and no extra rules. If an app stalls again, find the blocked
+# domain in the AdGuard query log and allowlist it instead of toggling filtering.
 - id: tcl_tv_israeli_vod_pause_adguard_1h
-  alias: TCL TV - Pause AdGuard for 12+/Reshet
-  description: When TCL opens Keshet 12+ (mako) or Reshet 13, pause AdGuard filtering for 1 hour via the existing script.
+  alias: TCL TV - Pause AdGuard for 12+/Reshet (DISABLED)
+  description: 'DISABLED 2026-12-06 - do not re-enable. Turning off AdGuard filtering also disables DNS rewrites, breaking all *.local/*.lan names on both AdGuards. Replaced by AdGuard allowlist rules (@@||pubads.g.doubleclick.net^, pagead2/tpc.googlesyndication.com, 2mdn.net, ads.kway.co.il - all $important); Mako works with them, Reshet needs none. If an app stalls, allowlist the blocked domain from the AdGuard query log instead. Original purpose: when TCL opens Keshet 12+ (mako) or Reshet 13, pause AdGuard filtering for 1 hour via script.adguard_disable_protection_for_1_hour.'
+  initial_state: false
   mode: single
   triggers:
   - trigger: state
