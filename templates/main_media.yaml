@@ -2,44 +2,59 @@
 ##########################################################
 ### Main media activity (best-guess)                   ###
 ##########################################################
-# Keep last known activity when signals are ambiguous (no Unknown).
-# Apps win over HDMI; AVR HOT wins over a generic live-TV app.
+# Trigger-based so the last state is restored after an HA restart (state-based
+# template sensors start from scratch, which made `prev` fall back to Off).
+# Keeps the last known activity when signals are ambiguous (never Unknown).
+# Follows the current config: app activities are read from input_select.main_media
+# options (activity name, lowercased, is matched in the TCL app_id / app_name), so
+# removing an option (e.g. Chromecast, obsolete for now) also removes its detection.
+# Priority: apps > HomeKit Playstation > AVR HOT > TV HDMI input (com.tcl.tv) on Cable.
 
-- sensor:
+- triggers:
+    - trigger: homeassistant
+      event: start
+    - trigger: event
+      event_type: event_template_reloaded
+    - trigger: state
+      entity_id:
+        - media_player.marantz_nr1608
+        - media_player.tcl_tv
+        - media_player.85c855_television
+    - trigger: state
+      entity_id: input_select.main_media
+      attribute: options
+  sensor:
     - name: Main Media Detected
       unique_id: main_media_detected
       icon: mdi:television-classic
       state: >
+        {% set fallback_opts = ['Off', 'HOT', 'Plex', 'Jellyfin', 'Stremio', 'Netflix', 'YouTube', 'Playstation'] %}
+        {% set opts = state_attr('input_select.main_media', 'options') or fallback_opts %}
+        {% set non_app = ['Off', 'HOT', 'Playstation'] %}
         {% set avr = states('media_player.marantz_nr1608') %}
         {% set avr_source = state_attr('media_player.marantz_nr1608', 'source') | default('', true) | string %}
         {% set tv = states('media_player.tcl_tv') %}
-        {% set app = (
-          state_attr('media_player.tcl_tv', 'app_id') | default('', true) | string ~ ' ' ~
-          state_attr('media_player.tcl_tv', 'app_name') | default('', true) | string
-        ) | lower %}
+        {% set tv_app_id = state_attr('media_player.tcl_tv', 'app_id') | default('', true) | string | lower %}
+        {% set app = (tv_app_id ~ ' ' ~ state_attr('media_player.tcl_tv', 'app_name') | default('', true) | string) | lower %}
         {% set hdmi_state = states('media_player.85c855_television') %}
         {% set hdmi = state_attr('media_player.85c855_television', 'source') | default('', true) | string | lower %}
         {% set hdmi_ok = hdmi_state not in ['unavailable', 'unknown'] %}
-        {% set prev = this.state if this.state not in ['unknown', 'unavailable', 'none', ''] else 'Off' %}
+        {% set prev = this.state if this.state in opts else 'Off' %}
+        {% set ns = namespace(app_act='') %}
+        {% for o in opts if o not in non_app %}
+          {% if ns.app_act == '' and (o | lower) in app %}{% set ns.app_act = o %}{% endif %}
+        {% endfor %}
         {% if avr == 'off' and tv in ['off', 'unavailable', 'unknown'] %}
           Off
-        {% elif 'jellyfin' in app %}
-          Jellyfin
-        {% elif 'plex' in app %}
-          Plex
-        {% elif 'netflix' in app %}
-          Netflix
-        {% elif 'youtube' in app %}
-          YouTube
-        {% elif 'stremio' in app %}
-          Stremio
-        {% elif 'chromecast' in app %}
-          Chromecast
-        {% elif hdmi_ok and ('playstation' in hdmi or 'ps5' in hdmi) %}
+        {% elif ns.app_act != '' %}
+          {{ ns.app_act }}
+        {% elif 'Playstation' in opts and hdmi_ok and ('playstation' in hdmi or 'ps5' in hdmi) %}
           Playstation
         {% elif avr_source == 'HOT' %}
           HOT
-        {% elif hdmi_ok and 'cable' in hdmi and avr_source != 'TV Audio' %}
+        {% elif hdmi_ok and 'cable' in hdmi and (tv_app_id == 'com.tcl.tv' or avr_source != 'TV Audio') %}
+          {#- HomeKit "Cable" lingers after leaving the input, so with the AVR on TV Audio
+              only trust it while the TV is really on its HDMI input app (com.tcl.tv). -#}
           HOT
         {% else %}
           {{ prev }}

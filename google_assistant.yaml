@@ -18,15 +18,16 @@ entity_config:
   light.gateway_light_04cf8c916107:
     name: Gateway light
     expose: true
-  script.main_media_chromecast:
-    name: Chromecast
-    expose: true
-    room: Living Room
-    aliases:
-      - Switch to Chromecast
-      - Switch chromecast
-      - Script Chromecast
-      - Main media Chromecast
+  # Chromecast: obsolete for now (script.main_media_chromecast is commented out in scripts.yaml).
+  # script.main_media_chromecast:
+  #   name: Chromecast
+  #   expose: true
+  #   room: Living Room
+  #   aliases:
+  #     - Switch to Chromecast
+  #     - Switch chromecast
+  #     - Script Chromecast
+  #     - Main media Chromecast
   script.main_media_hot:
     name: Cable
     expose: true
