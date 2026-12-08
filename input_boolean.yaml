@@ -48,3 +48,10 @@ main_media_sync_guard:
   name: Main Media sync guard
   initial: false
   icon: mdi:sync-off
+
+# Automation "Main Media - AVR follows TV": Marantz input follows the TV activity
+# (HOT -> HOT, apps / Playstation -> TV Audio). Turn off to pause; back on after restart.
+main_media_avr_follow:
+  name: Main Media AVR follows TV
+  initial: true
+  icon: mdi:audio-video

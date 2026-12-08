@@ -36,3 +36,90 @@ pikud_scene_timeout_minutes:
   initial: 20
   unit_of_measurement: min
   icon: mdi:timer-alert-outline
+
+# Main media: Marantz volume (%) per activity, applied by script.main_media_set
+# (script field `volume` overrides one run). 50 is the typical level; Michelle (kids
+# YouTube) is the quieter override. `initial` = value after every HA restart (git is
+# the source of truth; UI tweaks last until the next restart). Max 70% as a safety cap:
+# the denonavr volume_level maps 0..1 to -80..+18 dB, so 1.0 would be dangerously loud.
+# Chromecast: obsolete for now - add main_media_volume_chromecast when it returns.
+
+main_media_volume_hot:
+  name: Main Media volume - HOT
+  min: 0
+  max: 70
+  step: 1
+  mode: slider
+  initial: 50
+  unit_of_measurement: '%'
+  icon: mdi:set-top-box
+
+main_media_volume_plex:
+  name: Main Media volume - Plex
+  min: 0
+  max: 70
+  step: 1
+  mode: slider
+  initial: 50
+  unit_of_measurement: '%'
+  icon: mdi:plex
+
+main_media_volume_jellyfin:
+  name: Main Media volume - Jellyfin
+  min: 0
+  max: 70
+  step: 1
+  mode: slider
+  initial: 50
+  unit_of_measurement: '%'
+  icon: mdi:filmstrip
+
+main_media_volume_stremio:
+  name: Main Media volume - Stremio
+  min: 0
+  max: 70
+  step: 1
+  mode: slider
+  initial: 50
+  unit_of_measurement: '%'
+  icon: mdi:play-box
+
+main_media_volume_netflix:
+  name: Main Media volume - Netflix
+  min: 0
+  max: 70
+  step: 1
+  mode: slider
+  initial: 50
+  unit_of_measurement: '%'
+  icon: mdi:netflix
+
+main_media_volume_youtube:
+  name: Main Media volume - YouTube
+  min: 0
+  max: 70
+  step: 1
+  mode: slider
+  initial: 50
+  unit_of_measurement: '%'
+  icon: mdi:youtube
+
+main_media_volume_playstation:
+  name: Main Media volume - Playstation
+  min: 0
+  max: 70
+  step: 1
+  mode: slider
+  initial: 50
+  unit_of_measurement: '%'
+  icon: mdi:sony-playstation
+
+main_media_volume_youtube_michelle:
+  name: Main Media volume - YouTube Michelle
+  min: 0
+  max: 70
+  step: 1
+  mode: slider
+  initial: 35
+  unit_of_measurement: '%'
+  icon: mdi:account-child

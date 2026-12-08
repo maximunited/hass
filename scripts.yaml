@@ -22,6 +22,8 @@ google_say_indoor_temperature:
 # Living-room activity switcher. AVR is TV Audio except HOT (MagicHD).
 # HDMI: Cable = HDMI 4, Playstation = HDMI 1 (HomeKit 85c855 when available).
 # Wrappers exist for Google Assistant; they call this script.
+# Per-app launch data (package / URL / Home-grid DPAD) lives in the `apps` variable only.
+# AVR volume per activity: input_number.main_media_volume_<activity> (field `volume` overrides).
 main_media_set:
   alias: Main Media Set
   description: Switch living-room TV/AVR/HOT box to one activity
@@ -42,11 +44,23 @@ main_media_set:
             - Stremio
             - Netflix
             - YouTube
-            - Chromecast
+            # Chromecast: obsolete for now (see main_media_ensure_options).
+            # - Chromecast
             - Playstation
+    volume:
+      name: AVR volume override (%)
+      description: Optional. Leave empty to use input_number.main_media_volume_<activity>.
+      selector:
+        number:
+          min: 0
+          max: 70
+          step: 1
+          mode: slider
+    # No `default:` on the DPAD fields on purpose: HA only uses field defaults to
+    # pre-fill the UI, so a default here would override the per-app values in `apps`.
     app_dpad_down:
-      name: Apps row DPAD_DOWN presses
-      default: 2
+      name: Home grid DPAD_DOWN presses (override)
+      description: Optional calibration override. Empty = per-app value from `apps`.
       selector:
         number:
           min: 0
@@ -54,8 +68,8 @@ main_media_set:
           step: 1
           mode: box
     app_dpad_right:
-      name: App tile DPAD_RIGHT presses
-      default: 0
+      name: Home grid DPAD_RIGHT presses (override)
+      description: Optional calibration override. Empty = per-app value from `apps`.
       selector:
         number:
           min: 0
@@ -68,30 +82,32 @@ main_media_set:
         entity_id: input_boolean.main_media_sync_guard
     - variables:
         want: '{{ media_activity }}'
+        # Chromecast removed (obsolete for now). Re-add here + helper options + wrapper to restore.
+        tv_activities: [Plex, Jellyfin, Stremio, Netflix, YouTube, Playstation]
+        # pkg apps: package play_media fails silently on TCL Google TV, so the Home-grid
+        # DPAD fallback (down/right from the top-left tile) is what normally launches them.
+        apps:
+          Plex: {pkg: com.plexapp.android, down: 2, right: 1}
+          Jellyfin: {pkg: org.jellyfin.androidtv, down: 2, right: 2}
+          Stremio: {pkg: com.stremio.one, down: 2, right: 3}
+          Netflix: {url: 'https://www.netflix.com/title'}
+          YouTube: {url: 'https://www.youtube.com'}
+        app_pkg: "{{ apps[want]['pkg'] if want in apps and 'pkg' in apps[want] else '' }}"
+        app_url: "{{ apps[want]['url'] if want in apps and 'url' in apps[want] else '' }}"
         dpad_down: >-
-          {% if app_dpad_down is defined %}
-            {{ app_dpad_down | int }}
-          {% elif want in ['Plex', 'Jellyfin', 'Stremio'] %}
-            2
-          {% else %}
-            1
-          {% endif %}
+          {% if app_dpad_down is defined and app_dpad_down not in [none, ''] %}{{ app_dpad_down | int }}
+          {%- elif want in apps and 'down' in apps[want] %}{{ apps[want]['down'] }}
+          {%- else %}0{% endif %}
         dpad_right: >-
-          {% if app_dpad_right is defined %}
-            {{ app_dpad_right | int }}
-          {% elif want == 'Plex' %}
-            1
-          {% elif want == 'Jellyfin' %}
-            2
-          {% elif want == 'Stremio' %}
-            3
-          {% else %}
-            0
-          {% endif %}
+          {% if app_dpad_right is defined and app_dpad_right not in [none, ''] %}{{ app_dpad_right | int }}
+          {%- elif want in apps and 'right' in apps[want] %}{{ apps[want]['right'] }}
+          {%- else %}0{% endif %}
+        volume_pct: >-
+          {% if volume is defined and volume not in [none, ''] %}{{ volume | float }}
+          {%- else %}{{ states('input_number.main_media_volume_' ~ (want | lower)) | float(50) }}{% endif %}
     - if:
         - condition: template
-          value_template: '{{ want in state_attr(''input_select.main_media'', ''options'')
-            }}'
+          value_template: "{{ want in state_attr('input_select.main_media', 'options') }}"
       then:
         - action: input_select.select_option
           target:
@@ -101,385 +117,310 @@ main_media_set:
     - choose:
         - conditions:
             - condition: template
-              value_template: '{{ want == ''Off'' }}'
+              value_template: "{{ want == 'Off' }}"
           sequence:
             - parallel:
-                - action: media_player.turn_off
-                  target:
-                    entity_id: media_player.marantz_nr1608
-                - action: media_player.turn_off
-                  target:
-                    entity_id: media_player.tcl_tv
                 - continue_on_error: true
                   action: media_player.turn_off
                   target:
-                    entity_id: media_player.living_room_hot
-        - conditions:
-            - condition: template
-              value_template: '{{ want == ''HOT'' }}'
-          sequence:
-            - parallel:
-                - action: media_player.turn_on
-                  target:
                     entity_id: media_player.marantz_nr1608
-                - action: media_player.turn_on
+                - continue_on_error: true
+                  action: media_player.turn_off
                   target:
                     entity_id: media_player.tcl_tv
+                # SmartIR power is an IR toggle: only send off when HA thinks the box is on.
                 - if:
-                    - condition: template
-                      value_template: '{{ states(''media_player.living_room_hot'') == ''off'' }}'
+                    - condition: state
+                      entity_id: media_player.living_room_hot
+                      state: 'on'
+                  then:
+                    - continue_on_error: true
+                      action: media_player.turn_off
+                      target:
+                        entity_id: media_player.living_room_hot
+        - conditions:
+            - condition: template
+              value_template: "{{ want == 'HOT' }}"
+          sequence:
+            - parallel:
+                - action: script.main_media_avr_set
+                  continue_on_error: true
+                  data:
+                    source: HOT
+                    volume_pct: '{{ volume_pct }}'
+                - if:
+                    - condition: state
+                      entity_id: media_player.living_room_hot
+                      state: 'off'
                   then:
                     - continue_on_error: true
                       action: media_player.turn_on
                       target:
                         entity_id: media_player.living_room_hot
-            - action: media_player.select_source
-              target:
-                entity_id: media_player.marantz_nr1608
-              data:
-                source: HOT
-            - action: media_player.volume_set
-              target:
-                entity_id: media_player.marantz_nr1608
-              data:
-                volume_level: 0.5
-            - wait_template: '{{ states(''media_player.tcl_tv'') not in [''off'', ''unavailable'',
-                ''unknown''] }}'
-              timeout: 00:00:10
-              continue_on_timeout: true
-            - if:
-                - condition: template
-                  value_template: '{{ states(''media_player.85c855_television'') not in
-                    [''unavailable'', ''unknown''] }}'
-              then:
-                - continue_on_error: true
-                  action: media_player.select_source
-                  target:
-                    entity_id: media_player.85c855_television
-                  data:
-                    source: Cable
-              else:
-                - continue_on_error: true
-                  action: remote.turn_on
-                  target:
-                    entity_id: remote.tcl_tv
-                  data:
-                    activity: com.tcl.tv
-            - wait_template: '{{ state_attr(''media_player.marantz_nr1608'', ''source'')
-                == ''HOT'' }}'
-              timeout: 00:00:15
-              continue_on_timeout: true
-        - conditions:
-            - condition: template
-              value_template: '{{ want in [''Plex'', ''Jellyfin'', ''Stremio'', ''Netflix'',
-                ''YouTube'', ''Chromecast'', ''Playstation''] }}'
-          sequence:
-            - parallel:
-                - action: media_player.turn_on
-                  target:
-                    entity_id: media_player.marantz_nr1608
-                - action: media_player.turn_on
-                  target:
-                    entity_id: media_player.tcl_tv
-                - continue_on_error: true
-                  action: media_player.turn_off
-                  target:
-                    entity_id: media_player.living_room_hot
-            - action: media_player.select_source
-              target:
-                entity_id: media_player.marantz_nr1608
-              data:
-                source: TV Audio
-            - wait_template: '{{ states(''media_player.tcl_tv'') not in [''off'', ''unavailable'',
-                ''unknown''] }}'
-              timeout: 00:00:10
-              continue_on_timeout: true
-            - if:
-                - condition: template
-                  value_template: '{{ want != ''Playstation'' }}'
-              then:
-                - continue_on_error: true
-                  action: remote.send_command
-                  target:
-                    entity_id: remote.tcl_tv
-                  data:
-                    command: HOME
-                - delay: 00:00:00.800
-            - choose:
-                - conditions:
-                    - condition: template
-                      value_template: '{{ want == ''Playstation'' }}'
-                  sequence:
+                - sequence:
+                    - continue_on_error: true
+                      action: media_player.turn_on
+                      target:
+                        entity_id: media_player.tcl_tv
+                    - wait_template: "{{ states('media_player.tcl_tv') not in ['off', 'unavailable', 'unknown'] }}"
+                      timeout: 00:00:10
+                      continue_on_timeout: true
                     - if:
                         - condition: template
-                          value_template: '{{ states(''media_player.85c855_television'')
-                            not in [''unavailable'', ''unknown''] }}'
+                          value_template: "{{ states('media_player.85c855_television') not in ['unavailable', 'unknown'] }}"
                       then:
                         - continue_on_error: true
                           action: media_player.select_source
                           target:
                             entity_id: media_player.85c855_television
                           data:
-                            source: Playstation
+                            source: Cable
                       else:
                         - continue_on_error: true
-                          action: remote.send_command
+                          action: remote.turn_on
                           target:
                             entity_id: remote.tcl_tv
                           data:
-                            command: F3
-                        - delay: 00:00:01
-                        - continue_on_error: true
-                          action: remote.send_command
-                          target:
-                            entity_id: remote.tcl_tv
-                          data:
-                            num_repeats: 5
-                            command: DPAD_LEFT
-                        - continue_on_error: true
-                          action: remote.send_command
-                          target:
-                            entity_id: remote.tcl_tv
-                          data:
-                            command: DPAD_RIGHT
-                        - continue_on_error: true
-                          action: remote.send_command
-                          target:
-                            entity_id: remote.tcl_tv
-                          data:
-                            command: ENTER
+                            activity: com.tcl.tv
+        - conditions:
+            - condition: template
+              value_template: '{{ want in tv_activities }}'
+          sequence:
+            - parallel:
+                - action: script.main_media_avr_set
+                  continue_on_error: true
+                  data:
+                    source: TV Audio
+                    volume_pct: '{{ volume_pct }}'
+                - if:
+                    - condition: state
+                      entity_id: media_player.living_room_hot
+                      state: 'on'
+                  then:
                     - continue_on_error: true
-                      action: wake_on_lan.send_magic_packet
-                      data:
-                        mac: 78:C8:81:F5:03:6A
-                        broadcast_address: 192.168.1.255
-                - conditions:
-                    - condition: template
-                      value_template: '{{ want == ''YouTube'' }}'
-                  sequence:
+                      action: media_player.turn_off
+                      target:
+                        entity_id: media_player.living_room_hot
+                - sequence:
                     - continue_on_error: true
-                      action: media_player.play_media
+                      action: media_player.turn_on
                       target:
                         entity_id: media_player.tcl_tv
-                      data:
-                        media:
-                          media_content_type: url
-                          media_content_id: https://www.youtube.com
-                          metadata: {}
-                - conditions:
-                    - condition: template
-                      value_template: '{{ want == ''Netflix'' }}'
-                  sequence:
-                    - continue_on_error: true
-                      action: media_player.play_media
-                      target:
-                        entity_id: media_player.tcl_tv
-                      data:
-                        media:
-                          media_content_type: url
-                          media_content_id: https://www.netflix.com/title
-                          metadata: {}
-                - conditions:
-                    - condition: template
-                      value_template: '{{ want == ''Plex'' }}'
-                  sequence:
-                    - variables:
-                        app_pkg: com.plexapp.android
-                    - continue_on_error: true
-                      action: media_player.play_media
-                      target:
-                        entity_id: media_player.tcl_tv
-                      data:
-                        media:
-                          media_content_type: app
-                          media_content_id: '{{ app_pkg }}'
-                          metadata: {}
-                    - delay: 00:00:02
-                    - if:
-                        - condition: template
-                          value_template: >-
-                            {{ state_attr('media_player.tcl_tv', 'app_id') | default('', true) != app_pkg }}
-                      then:
-                        - continue_on_error: true
-                          action: remote.send_command
-                          target:
-                            entity_id: remote.tcl_tv
-                          data:
-                            command: HOME
-                        - delay: 00:00:00.075
-                        - repeat:
-                            count: '{{ dpad_down }}'
-                            sequence:
-                              - continue_on_error: true
-                                action: remote.send_command
-                                target:
-                                  entity_id: remote.tcl_tv
-                                data:
-                                  command: DPAD_DOWN
-                              - delay: 00:00:00.075
-                        - repeat:
-                            count: '{{ dpad_right }}'
-                            sequence:
-                              - continue_on_error: true
-                                action: remote.send_command
-                                target:
-                                  entity_id: remote.tcl_tv
-                                data:
-                                  command: DPAD_RIGHT
-                              - delay: 00:00:00.075
-                        - delay: 00:00:00.075
-                        - continue_on_error: true
-                          action: remote.send_command
-                          target:
-                            entity_id: remote.tcl_tv
-                          data:
-                            command: ENTER
-                - conditions:
-                    - condition: template
-                      value_template: '{{ want == ''Jellyfin'' }}'
-                  sequence:
-                    - variables:
-                        app_pkg: org.jellyfin.androidtv
-                    - continue_on_error: true
-                      action: media_player.play_media
-                      target:
-                        entity_id: media_player.tcl_tv
-                      data:
-                        media:
-                          media_content_type: app
-                          media_content_id: '{{ app_pkg }}'
-                          metadata: {}
-                    - delay: 00:00:02
-                    - if:
-                        - condition: template
-                          value_template: >-
-                            {{ state_attr('media_player.tcl_tv', 'app_id') | default('', true) != app_pkg }}
-                      then:
-                        - continue_on_error: true
-                          action: remote.send_command
-                          target:
-                            entity_id: remote.tcl_tv
-                          data:
-                            command: HOME
-                        - delay: 00:00:00.075
-                        - repeat:
-                            count: '{{ dpad_down }}'
-                            sequence:
-                              - continue_on_error: true
-                                action: remote.send_command
-                                target:
-                                  entity_id: remote.tcl_tv
-                                data:
-                                  command: DPAD_DOWN
-                              - delay: 00:00:00.075
-                        - repeat:
-                            count: '{{ dpad_right }}'
-                            sequence:
-                              - continue_on_error: true
-                                action: remote.send_command
-                                target:
-                                  entity_id: remote.tcl_tv
-                                data:
-                                  command: DPAD_RIGHT
-                              - delay: 00:00:00.075
-                        - delay: 00:00:00.075
-                        - continue_on_error: true
-                          action: remote.send_command
-                          target:
-                            entity_id: remote.tcl_tv
-                          data:
-                            command: ENTER
-                - conditions:
-                    - condition: template
-                      value_template: '{{ want == ''Stremio'' }}'
-                  sequence:
-                    - variables:
-                        app_pkg: com.stremio.one
-                    - continue_on_error: true
-                      action: media_player.play_media
-                      target:
-                        entity_id: media_player.tcl_tv
-                      data:
-                        media:
-                          media_content_type: app
-                          media_content_id: '{{ app_pkg }}'
-                          metadata: {}
-                    - delay: 00:00:02
-                    - if:
-                        - condition: template
-                          value_template: >-
-                            {{ state_attr('media_player.tcl_tv', 'app_id') | default('', true) != app_pkg }}
-                      then:
-                        - continue_on_error: true
-                          action: remote.send_command
-                          target:
-                            entity_id: remote.tcl_tv
-                          data:
-                            command: HOME
-                        - delay: 00:00:00.075
-                        - repeat:
-                            count: '{{ dpad_down }}'
-                            sequence:
-                              - continue_on_error: true
-                                action: remote.send_command
-                                target:
-                                  entity_id: remote.tcl_tv
-                                data:
-                                  command: DPAD_DOWN
-                              - delay: 00:00:00.075
-                        - repeat:
-                            count: '{{ dpad_right }}'
-                            sequence:
-                              - continue_on_error: true
-                                action: remote.send_command
-                                target:
-                                  entity_id: remote.tcl_tv
-                                data:
-                                  command: DPAD_RIGHT
-                              - delay: 00:00:00.075
-                        - delay: 00:00:00.075
-                        - continue_on_error: true
-                          action: remote.send_command
-                          target:
-                            entity_id: remote.tcl_tv
-                          data:
-                            command: ENTER
-            - wait_template: "{% set app = (
-  state_attr('media_player.tcl_tv', 'app_id')
-                | default('', true) | string ~ ' ' ~
-  state_attr('media_player.tcl_tv',
-                'app_name') | default('', true) | string
-) | lower %}
-{% set hdmi
-                = state_attr('media_player.85c855_television', 'source') | default('',
-                true) | string | lower %}
-{% if want == 'Plex' %}
-  {{ 'plex' in app
-                }}
-{% elif want == 'Jellyfin' %}
-  {{ 'jellyfin' in app }}
-{% elif
-                want == 'Stremio' %}
-  {{ 'stremio' in app }}
-{% elif want == 'Netflix'
-                %}
-  {{ 'netflix' in app }}
-{% elif want == 'YouTube' %}
-  {{ 'youtube'
-                in app }}
-{% elif want == 'Playstation' %}
-  {{ 'playstation' in hdmi
-                or 'ps5' in hdmi or state_attr('media_player.marantz_nr1608', 'source')
-                == 'TV Audio' }}
-{% else %}
-  {{ state_attr('media_player.marantz_nr1608',
-                'source') == 'TV Audio' }}
-{% endif %}"
-              timeout: 00:00:30
-              continue_on_timeout: true
+                    - wait_template: "{{ states('media_player.tcl_tv') not in ['off', 'unavailable', 'unknown'] }}"
+                      timeout: 00:00:10
+                      continue_on_timeout: true
+                    - choose:
+                        - conditions:
+                            - condition: template
+                              value_template: "{{ want == 'Playstation' }}"
+                          sequence:
+                            - if:
+                                - condition: template
+                                  value_template: "{{ states('media_player.85c855_television') not in ['unavailable', 'unknown'] }}"
+                              then:
+                                - continue_on_error: true
+                                  action: media_player.select_source
+                                  target:
+                                    entity_id: media_player.85c855_television
+                                  data:
+                                    source: Playstation
+                              else:
+                                # TV input menu: F3 -> leftmost -> one right = HDMI 1.
+                                - continue_on_error: true
+                                  action: remote.send_command
+                                  target:
+                                    entity_id: remote.tcl_tv
+                                  data:
+                                    command: F3
+                                - delay: 00:00:01
+                                - continue_on_error: true
+                                  action: remote.send_command
+                                  target:
+                                    entity_id: remote.tcl_tv
+                                  data:
+                                    num_repeats: 5
+                                    command: DPAD_LEFT
+                                - continue_on_error: true
+                                  action: remote.send_command
+                                  target:
+                                    entity_id: remote.tcl_tv
+                                  data:
+                                    command: DPAD_RIGHT
+                                - continue_on_error: true
+                                  action: remote.send_command
+                                  target:
+                                    entity_id: remote.tcl_tv
+                                  data:
+                                    command: ENTER
+                            - continue_on_error: true
+                              action: wake_on_lan.send_magic_packet
+                              data:
+                                mac: 78:C8:81:F5:03:6A
+                                broadcast_address: 192.168.1.255
+                        - conditions:
+                            - condition: template
+                              value_template: "{{ app_url != '' }}"
+                          sequence:
+                            # HOME exits HDMI / foreground app before the launch.
+                            - continue_on_error: true
+                              action: remote.send_command
+                              target:
+                                entity_id: remote.tcl_tv
+                              data:
+                                command: HOME
+                            - delay: 00:00:00.800
+                            - continue_on_error: true
+                              action: media_player.play_media
+                              target:
+                                entity_id: media_player.tcl_tv
+                              data:
+                                media:
+                                  media_content_type: url
+                                  media_content_id: '{{ app_url }}'
+                                  metadata: {}
+                        - conditions:
+                            - condition: template
+                              value_template: "{{ app_pkg != '' }}"
+                          sequence:
+                            - continue_on_error: true
+                              action: remote.send_command
+                              target:
+                                entity_id: remote.tcl_tv
+                              data:
+                                command: HOME
+                            - delay: 00:00:00.800
+                            - continue_on_error: true
+                              action: media_player.play_media
+                              target:
+                                entity_id: media_player.tcl_tv
+                              data:
+                                media:
+                                  media_content_type: app
+                                  media_content_id: '{{ app_pkg }}'
+                                  metadata: {}
+                            - delay: 00:00:02
+                            # Fallback: one HOME resets Home-grid focus, then DPAD to the tile.
+                            - if:
+                                - condition: template
+                                  value_template: "{{ state_attr('media_player.tcl_tv', 'app_id') | default('', true) != app_pkg }}"
+                              then:
+                                - continue_on_error: true
+                                  action: remote.send_command
+                                  target:
+                                    entity_id: remote.tcl_tv
+                                  data:
+                                    command: HOME
+                                - delay: 00:00:00.075
+                                - repeat:
+                                    count: '{{ dpad_down }}'
+                                    sequence:
+                                      - continue_on_error: true
+                                        action: remote.send_command
+                                        target:
+                                          entity_id: remote.tcl_tv
+                                        data:
+                                          command: DPAD_DOWN
+                                      - delay: 00:00:00.075
+                                - repeat:
+                                    count: '{{ dpad_right }}'
+                                    sequence:
+                                      - continue_on_error: true
+                                        action: remote.send_command
+                                        target:
+                                          entity_id: remote.tcl_tv
+                                        data:
+                                          command: DPAD_RIGHT
+                                      - delay: 00:00:00.075
+                                - delay: 00:00:00.075
+                                - continue_on_error: true
+                                  action: remote.send_command
+                                  target:
+                                    entity_id: remote.tcl_tv
+                                  data:
+                                    command: ENTER
+                    - wait_template: >-
+                        {% set app = (state_attr('media_player.tcl_tv', 'app_id') | default('', true) | string ~ ' ' ~
+                           state_attr('media_player.tcl_tv', 'app_name') | default('', true) | string) | lower %}
+                        {% set hdmi = state_attr('media_player.85c855_television', 'source') | default('', true) | string | lower %}
+                        {% if want == 'Playstation' %}
+                          {{ 'playstation' in hdmi or 'ps5' in hdmi }}
+                        {% else %}
+                          {{ (want | lower) in app }}
+                        {% endif %}
+                      timeout: 00:00:30
+                      continue_on_timeout: true
     - action: input_boolean.turn_off
       target:
         entity_id: input_boolean.main_media_sync_guard
+
+# Marantz NR1608: power on (if needed), select source, verify, retry once, optional volume.
+# Shared by main_media_set, main_media_youtube_michelle and "Main Media - AVR follows TV".
+# Short waits on purpose: already-on AVR is instant; cold start waits max 3s before the source.
+main_media_avr_set:
+  alias: Main Media AVR Set
+  description: Marantz power on + source select (verified, one retry) + optional volume
+  icon: mdi:audio-video
+  mode: restart
+  fields:
+    source:
+      name: Source
+      required: true
+      example: TV Audio
+      selector:
+        select:
+          options:
+            - TV Audio
+            - HOT
+    volume_pct:
+      name: Volume (%)
+      description: Optional. Empty = leave AVR volume unchanged.
+      selector:
+        number:
+          min: 0
+          max: 70
+          step: 1
+          mode: slider
+  sequence:
+    - if:
+        - condition: template
+          value_template: "{{ not is_state('media_player.marantz_nr1608', 'on') }}"
+      then:
+        - continue_on_error: true
+          action: media_player.turn_on
+          target:
+            entity_id: media_player.marantz_nr1608
+        - wait_template: "{{ is_state('media_player.marantz_nr1608', 'on') }}"
+          timeout: 00:00:03
+          continue_on_timeout: true
+    - if:
+        - condition: template
+          value_template: "{{ state_attr('media_player.marantz_nr1608', 'source') != source }}"
+      then:
+        - repeat:
+            sequence:
+              - continue_on_error: true
+                action: media_player.select_source
+                target:
+                  entity_id: media_player.marantz_nr1608
+                data:
+                  source: '{{ source }}'
+              - wait_template: "{{ state_attr('media_player.marantz_nr1608', 'source') == source }}"
+                timeout: 00:00:02
+                continue_on_timeout: true
+            until:
+              - condition: template
+                value_template: "{{ state_attr('media_player.marantz_nr1608', 'source') == source or repeat.index >= 2 }}"
+    - if:
+        - condition: template
+          value_template: "{{ volume_pct is defined and volume_pct not in [none, ''] }}"
+      then:
+        - continue_on_error: true
+          action: media_player.volume_set
+          target:
+            entity_id: media_player.marantz_nr1608
+          data:
+            # Clamp to 70% (see input_number.yaml safety note).
+            volume_level: '{{ (([volume_pct | float(0), 70] | min) / 100) | round(2) }}'
 
 main_media_hot:
   alias: Main Media HOT
@@ -488,13 +429,16 @@ main_media_hot:
     - action: script.main_media_set
       data:
         media_activity: HOT
-main_media_chromecast:
-  alias: Main Media Chromecast
-  icon: mdi:google-chrome
-  sequence:
-    - action: script.main_media_set
-      data:
-        media_activity: Chromecast
+# Chromecast: obsolete for now (no reliable cast detection on the TCL; not in helper options).
+# To restore: uncomment here, in google_assistant.yaml, customize.yaml, the main_media_set
+# field options / tv_activities, main_media_ensure_options and input_number.yaml.
+# main_media_chromecast:
+#   alias: Main Media Chromecast
+#   icon: mdi:google-chrome
+#   sequence:
+#     - action: script.main_media_set
+#       data:
+#         media_activity: Chromecast
 main_media_playstation:
   alias: Main Media Playstation
   icon: phu:playstation
@@ -509,8 +453,6 @@ main_media_plex:
     - action: script.main_media_set
       data:
         media_activity: Plex
-        app_dpad_down: 2
-        app_dpad_right: 1
 main_media_jellyfin:
   alias: Main Media Jellyfin
   icon: phu:jellyfin
@@ -518,8 +460,6 @@ main_media_jellyfin:
     - action: script.main_media_set
       data:
         media_activity: Jellyfin
-        app_dpad_down: 2
-        app_dpad_right: 2
 main_media_stremio:
   alias: Main Media Stremio
   icon: mdi:play-box
@@ -527,8 +467,6 @@ main_media_stremio:
     - action: script.main_media_set
       data:
         media_activity: Stremio
-        app_dpad_down: 2
-        app_dpad_right: 3
 main_media_netflix:
   alias: Main Media Netflix
   icon: mdi:netflix
@@ -545,7 +483,7 @@ main_media_youtube:
         media_activity: YouTube
 main_media_youtube_michelle:
   alias: Main Media YouTube Michelle
-  description: TV on, AVR TV Audio at 35, YouTube with Michelle Kids profile
+  description: TV on, AVR TV Audio at the Michelle volume (default 35), YouTube with Michelle Kids profile
   icon: mdi:account-child
   mode: single
   fields:
@@ -563,28 +501,25 @@ main_media_youtube_michelle:
           mode: box
   sequence:
     - parallel:
-        - action: media_player.turn_on
-          target:
-            entity_id: media_player.marantz_nr1608
-        - action: media_player.turn_on
+        - action: script.main_media_avr_set
+          continue_on_error: true
+          data:
+            source: TV Audio
+            volume_pct: "{{ states('input_number.main_media_volume_youtube_michelle') | float(35) }}"
+        - if:
+            - condition: state
+              entity_id: media_player.living_room_hot
+              state: 'on'
+          then:
+            - continue_on_error: true
+              action: media_player.turn_off
+              target:
+                entity_id: media_player.living_room_hot
+        - continue_on_error: true
+          action: media_player.turn_on
           target:
             entity_id: media_player.tcl_tv
-        - continue_on_error: true
-          action: media_player.turn_off
-          target:
-            entity_id: media_player.living_room_hot
-    - action: media_player.select_source
-      target:
-        entity_id: media_player.marantz_nr1608
-      data:
-        source: TV Audio
-    - action: media_player.volume_set
-      target:
-        entity_id: media_player.marantz_nr1608
-      data:
-        volume_level: 0.35
-    - wait_template: '{{ states(''media_player.tcl_tv'') not in [''off'', ''unavailable'',
-        ''unknown''] }}'
+    - wait_template: "{{ states('media_player.tcl_tv') not in ['off', 'unavailable', 'unknown'] }}"
       timeout: 00:00:10
       continue_on_timeout: true
     - continue_on_error: true

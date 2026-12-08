@@ -8,9 +8,10 @@ scene.maccabi_goal_lights_snapshot:
   icon: mdi:camera-auto
 
 # Scripts
-script.main_media_chromecast:
-  friendly_name: Main Media Chromecast
-  icon: mdi:google-chrome
+# Chromecast: obsolete for now (script commented out in scripts.yaml).
+# script.main_media_chromecast:
+#   friendly_name: Main Media Chromecast
+#   icon: mdi:google-chrome
 script.main_media_plex:
   friendly_name: Main Media Plex
   icon: mdi:plex
