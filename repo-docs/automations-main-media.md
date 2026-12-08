@@ -81,13 +81,13 @@ flowchart TD
 
 ## AVR follows TV
 
-**Trigger:** `sensor.main_media_detected` state change, held **5s**. On power-on the AVR wakes on its last input (HOT), so recorder history (2026-12-02..07) shows a 3–8s **HOT** blip before YouTube / Plex is detected.
+**Trigger:** `sensor.main_media_detected` state change, held **5s**. On power-on the AVR wakes on its last input (HOT), so recorder history (2026-12-02..07) shows a 3–8s **HOT** blip before YouTube / Plex is detected. Second trigger: Marantz turns **on** (held 5s), so an app opened before the receiver was powered still gets TV Audio.
 
 **Conditions:** `input_boolean.main_media_avr_follow` on (`initial: true`, so turning it off pauses until the next restart), sync guard off, `script.main_media_set`, `script.main_media_youtube_michelle` and `script.main_media_avr_set` idle (Michelle is not covered by the sync guard), Marantz **on**, target differs from the current Marantz source.
 
 **Target:** HOT → **HOT**; any app or Playstation → **TV Audio**; Off → nothing.
 
-**Action:** `script.main_media_avr_set` with the source only. It never powers the AVR on or off, never changes volume and never relaunches apps. A manual AVR source change (AVR remote) is respected until the TV changes activity again, because the sensor keeps the app activity ahead of AVR HOT.
+**Action:** `script.main_media_avr_set` with the source and `power_on: false` (the helper stops if the AVR is off). It never powers the AVR on or off, never changes volume and never relaunches apps. A manual AVR source change (AVR remote) is respected until the TV changes activity again, because the sensor keeps the app activity ahead of AVR HOT.
 
 ```mermaid
 flowchart LR
@@ -112,7 +112,7 @@ flowchart LR
 | Netflix | URL `https://www.netflix.com/title` | – |
 | YouTube | URL `https://www.youtube.com` | – |
 
-**AVR helper:** `script.main_media_avr_set` (fields `source`, optional `volume_pct`) is shared by the switcher, the Michelle script and the follow automation. It powers the Marantz on only when needed (waits max **3s** for `on`), selects the source only if it differs, checks it took (2s) and retries once, then sets volume (clamped to 70%). An AVR that is already on switches at once. In the switcher the AVR, the HOT box and the TV launch run **in parallel**.
+**AVR helper:** `script.main_media_avr_set` (fields `source`, optional `volume_pct`) is shared by the switcher, the Michelle script and the follow automation (`mode: queued`, so overlapping callers don't cancel each other's volume step; `power_on: false` = never turn the AVR on). It powers the Marantz on only when needed (waits max **3s** for `on`), selects the source only if it differs, checks it took (2s) and retries once, then waits for the AVR to report on (max 5s) and sets volume (clamped to 70%; Marantz volume is one global level, not per input). An AVR that is already on switches at once. In the switcher the AVR, the HOT box and the TV launch run **in parallel**.
 
 **Per-activity volume:** `input_number.main_media_volume_<activity>` (%, `initial` **50** for hot, plex, jellyfin, stremio, netflix, youtube, playstation). `volume_youtube_michelle` is the quieter override (**35**). Script field `volume` overrides one run. Max 70% as a safety cap (denonavr `volume_level` 0..1 maps to about -80..+18 dB). `initial` means git is the source of truth: UI changes last until the next restart.
 

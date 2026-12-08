@@ -343,7 +343,9 @@ main_media_set:
                            state_attr('media_player.tcl_tv', 'app_name') | default('', true) | string) | lower %}
                         {% set hdmi = state_attr('media_player.85c855_television', 'source') | default('', true) | string | lower %}
                         {% if want == 'Playstation' %}
-                          {{ 'playstation' in hdmi or 'ps5' in hdmi }}
+                          {#- HomeKit down (F3 remote fallback used): nothing to confirm, do not stall 30s. -#}
+                          {{ 'playstation' in hdmi or 'ps5' in hdmi
+                             or states('media_player.85c855_television') in ['unavailable', 'unknown'] }}
                         {% else %}
                           {{ (want | lower) in app }}
                         {% endif %}
@@ -360,7 +362,9 @@ main_media_avr_set:
   alias: Main Media AVR Set
   description: Marantz power on + source select (verified, one retry) + optional volume
   icon: mdi:audio-video
-  mode: restart
+  # queued (not restart): overlapping callers must not cancel each other's volume step.
+  mode: queued
+  max: 3
   fields:
     source:
       name: Source
@@ -380,7 +384,17 @@ main_media_avr_set:
           max: 70
           step: 1
           mode: slider
+    power_on:
+      name: Power on if off
+      description: Default true. The AVR-follows-TV automation passes false so it never turns the AVR on.
+      selector:
+        boolean:
   sequence:
+    - if:
+        - condition: template
+          value_template: "{{ not (power_on | default(true)) and not is_state('media_player.marantz_nr1608', 'on') }}"
+      then:
+        - stop: AVR is off and power_on is false
     - if:
         - condition: template
           value_template: "{{ not is_state('media_player.marantz_nr1608', 'on') }}"
@@ -414,6 +428,10 @@ main_media_avr_set:
         - condition: template
           value_template: "{{ volume_pct is defined and volume_pct not in [none, ''] }}"
       then:
+        # Cold start: volume_set is lost if the AVR has not reported on yet.
+        - wait_template: "{{ is_state('media_player.marantz_nr1608', 'on') }}"
+          timeout: 00:00:05
+          continue_on_timeout: true
         - continue_on_error: true
           action: media_player.volume_set
           target:

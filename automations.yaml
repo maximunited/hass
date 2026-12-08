@@ -1599,6 +1599,11 @@
     # 5s: on power-on the AVR wakes on its last input (HOT), so "HOT" shows for 3-8s
     # before the app is detected (recorder history 2026-12-02..07).
     for: 00:00:05
+  # AVR powered on after the app was opened (e.g. Plex first, then the receiver).
+  - trigger: state
+    entity_id: media_player.marantz_nr1608
+    to: 'on'
+    for: 00:00:05
   variables:
     detected: "{{ states('sensor.main_media_detected') }}"
     target: >-
@@ -1628,6 +1633,7 @@
   - action: script.main_media_avr_set
     data:
       source: '{{ target }}'
+      power_on: false
   mode: restart
 - id: ha_show_release_notes_once_after_update_install
   alias: "HA - show release notes once after update install"
