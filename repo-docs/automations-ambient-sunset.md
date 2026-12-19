@@ -101,7 +101,7 @@ The automation checks **`input_boolean.pikud_scene_active`**:
 | ----- | ------ |
 | Triggers | FP2 turns **off** and stays clear for **10 minutes**; clock **02:00** (covers “already clear before 2am”); `pikud_scene_active` turns **off**; or any ambient strip turns **on** (covers post-safe / timeout applying `scene.ambient_full` when FP2 was already clear). |
 | Conditions | After **02:00**, before **sunrise**, FP2 **off** for **10 minutes**, and `pikud_scene_active` **off**. |
-| Action | `light.turn_off` on `light.stove_light`, `light.peninsula_light`, `light.curtain_light` (entities in `scene.ambient_full`), plus the balcony strip `light.argb_mic_light_transparent_transmission` (not in the scene, so it is not a trigger). |
+| Action | `light.turn_off` on `light.stove_light`, `light.peninsula_light`, `light.curtain_light`, `light.argb_mic_light_transparent_transmission` (balcony strip) — all entities in `scene.ambient_full`. |
 
 ```mermaid
 flowchart TD
@@ -153,7 +153,7 @@ sequenceDiagram
 
 ## Scenes and groups
 
-- **`scene.ambient_full`** — Ambient LED / strip scene (`light.stove_light`, `light.peninsula_light`, `light.curtain_light`); defined in [`scenes.yaml`](../scenes.yaml).
+- **`scene.ambient_full`** — Ambient LED / strip scene (`light.stove_light`, `light.peninsula_light`, `light.curtain_light`, balcony strip `light.argb_mic_light_transparent_transmission`); defined in [`scenes.yaml`](../scenes.yaml).
 - **`group.household`** — Household presence; defined in [`groups.yaml`](../groups.yaml).
 
 ---

@@ -16,6 +16,11 @@
       xy_color:
         - 0.493
         - 0.389
+    light.argb_mic_light_transparent_transmission:  # Balcony strip (Tuya)
+      state: 'on'
+      xy_color:
+        - 0.493
+        - 0.389
 - id: alert_pikud
   name: Alert pikud
   entities:

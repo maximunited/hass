@@ -342,7 +342,7 @@
   mode: single
 - id: ambient_lights_off_fp2_clear_after_2am
   alias: Ambient lights off after 2am if FP2 clear
-  description: After 02:00 and before sunrise, turn off ambient LED strips (and
+  description: After 02:00 and before sunrise, turn off ambient LED strips (incl.
     the balcony strip) when
     FP2 presence zone 1 has been clear for 10 minutes (skipped while Pikud scene
     is active). Also runs when Pikud scene control turns off or ambient strips
@@ -365,6 +365,7 @@
     - light.stove_light
     - light.peninsula_light
     - light.curtain_light
+    - light.argb_mic_light_transparent_transmission
     to: 'on'
     trigger: state
   conditions:
