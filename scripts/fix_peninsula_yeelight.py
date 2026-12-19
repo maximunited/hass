@@ -16,7 +16,7 @@ from pathlib import Path
 
 BASE = Path("/config/.storage")
 OLD_ENTRY = "01JYMEP31217V12B2Y8BRQMDC5"
-OLD_DEVICE = "6be59ba7775d81b2d9794c9971f90167"
+OLD_DEVICE = "6be59ba7775d81b2d9794c9971f90167"  # pragma: allowlist secret
 OLD_UNIQUE = "0x000000000456ac00"
 STORAGE_FILES = (
     "core.config_entries",
